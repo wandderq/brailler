@@ -1,10 +1,11 @@
 import logging as lg
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageSequence
 from PIL.Image import Resampling
+from tqdm import tqdm
 
-from brailler.const import Dither
+from brailler.const import BAYER4X4_M, IMAGE_FORMATS, VIDEO_FORMATS, Dither
 
 logger = lg.getLogger(__name__)
 
@@ -21,26 +22,137 @@ class BrailleArtGenerator:
 
         """
         self.debug = Path.cwd() / "debug" if debug else None
-        self.image = self._load_image(filepath)
-
-        self._BAYER4X4_M = (
-            ( 0,  8,  2, 10),
-            (12,  4, 14,  6),
-            ( 3, 11,  1,  9),
-            (15,  7, 13,  5),
-        )
-
-
+        self.filepath = Path(filepath)
+        
+        if self.filepath.suffix in IMAGE_FORMATS:
+            self.type = "image"
+            self.image = self._load_image(self.filepath, gif=False)
+        
+        elif self.filepath.suffix in VIDEO_FORMATS:
+            self.type = "video"
+        
+        elif self.filepath.suffix == ".gif":
+            self.type = "gif"
+            self.image = self._load_image(self.filepath, gif=True)
+        
+        else:
+            err_msg = f"unsupported filetype: {filepath.suffix or filepath.name}"
+            raise ValueError(err_msg)
+        
+    
     def generate(self, *,
+            resolution: tuple[int, int],
+            fps: int,
+            dither: Dither,
+            resampling: Resampling,
+            threshold: int,
+            invert: bool,
+        ) -> str | list[str]:
+        """Generate braille-art.
+
+        Args:
+            resolution (tuple[int, int]): target resolution in characters
+            dither (Dither): dithering algorithm
+            resampling (Resampling): resampling algorithm
+            threshold (int): binnarization threshold
+            invert (bool): whether invert colors or not
+
+        Raises:
+            NotImplemented: video  # !WIP
+
+        Returns:
+            str | list[str]: single frame (for image) | multiple frames (video/gif)
+
+        """
+        if self.type == "image":
+            return self._generate_frame(
+                image=self.image,
+                resolution=resolution,
+                dither=dither,
+                resampling=resampling,
+                threshold=threshold,
+                invert=invert,
+            )
+        
+        if self.type == "gif":
+            return self._generate_gif(
+                image=self.image,
+                resolution=resolution,
+                fps=fps,
+                dither=dither,
+                resampling=resampling,
+                threshold=threshold,
+                invert=invert,
+            )
+        
+        # video
+        raise NotImplementedError
+        
+    
+    def _generate_gif(self, *,
+            image: Image.Image,
+            resolution: tuple[int, int],
+            fps: int,
+            dither: Dither,
+            resampling: Resampling,
+            threshold: int,
+            invert: bool,
+        ) -> list[str]:
+        frames = list(self._iter_gif(image, fps))
+        iterator = tqdm(
+            iterable=frames,
+            total=len(frames),
+            desc="generating gif",
+            unit="frame",
+        )
+        return [
+            self._generate_frame(
+                image=frame,
+                resolution=resolution,
+                dither=dither,
+                resampling=resampling,
+                threshold=threshold,
+                invert=invert,
+            )
+            for frame in iterator
+        ]
+
+
+
+    def _iter_gif(self, gif: Image.Image, fps: int) -> Image.Image:
+        target_step_ms = 1000.0 / fps
+        fallback_duration_ms = 1000.0 / 24.0
+        
+        current_time_ms = 0.0
+        next_capture_time_ms = 0.0
+
+        logger.debug("target_step_ms=%d, fallback_duration_ms=%d", target_step_ms, fallback_duration_ms)
+        for i, frame in enumerate(ImageSequence.Iterator(gif)):
+            duration_ms = frame.info.get("duration", fallback_duration_ms)
+            if duration_ms <= 0:
+                duration_ms = fallback_duration_ms
+            
+            while next_capture_time_ms < current_time_ms + duration_ms:
+                logger.debug("iterating gif: frame=%d, duration=%d, current_time=%d, next_capture_time=%d", i, duration_ms, current_time_ms, next_capture_time_ms)
+                yield frame.convert("L")
+                next_capture_time_ms += target_step_ms
+            
+            current_time_ms += duration_ms
+
+
+
+    def _generate_frame(self, *,
+            image: Image.Image,
             resolution: tuple[int, int],
             dither: Dither,
             resampling: Resampling,
             threshold: int,
             invert: bool,
         ) -> str:
-        """Generate Braille-art.
+        """Generate Braille-art frame.
 
         Args:
+            image (Image.Image): input image
             resolution (tuple[int, int]): target resolution in characters
             dither (Dither): dithering algorithm
             resampling (Resampling): resampling algorithm
@@ -61,10 +173,10 @@ class BrailleArtGenerator:
                 "  threshold: %s\n"
                 "  invert: %s\n"
             ),
-            self.image, resolution, dither.name, resampling.name, threshold, invert,
+            image, resolution, dither.name, resampling.name, threshold, invert,
         )
 
-        image = self._resize_image(self.image, resolution, resampling)
+        image = self._resize_image(image, resolution, resampling)
         image = self._binarize_image(image, dither, threshold)
         
         if invert:
@@ -72,12 +184,15 @@ class BrailleArtGenerator:
 
         return self._image_to_braille(image)
     
-    def _load_image(self, filepath: str | Path) -> Image.Image:
-        image = Image.open(filepath).convert("L")
+    def _load_image(self, filepath: str | Path, *, gif: bool = True) -> Image.Image:
+        image = Image.open(filepath)
+        if not gif:
+            image = image.convert("L")
 
         if self.debug:
-            logger.debug("saving loaded.jpg")
-            image.save(self.debug / "loaded.jpg")
+            loaded_name = f"loaded{self.filepath.suffix}"
+            logger.debug("saving %s", loaded_name)
+            image.save(self.debug / loaded_name)
         
         return image
 
@@ -204,7 +319,7 @@ class BrailleArtGenerator:
 
         for y in range(h):
             for x in range(w):
-                threshold = self._BAYER4X4_M[y % 4][x % 4] / 16
+                threshold = BAYER4X4_M[y % 4][x % 4] / 16
                 pixel_i = (y * w) + x
 
                 if buffer[pixel_i] / 255 > threshold:

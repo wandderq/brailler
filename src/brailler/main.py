@@ -1,6 +1,7 @@
 import logging as lg
 import re
 import sys
+import time
 from argparse import ArgumentParser, ArgumentTypeError
 from pathlib import Path
 
@@ -24,7 +25,7 @@ def _build_argparser() -> ArgumentParser:
     argparser.add_argument(
         "input",
         type=Path,
-        help="input image file path",
+        help="input image/video/gif path",
     )
 
     argparser.add_argument(
@@ -36,6 +37,13 @@ def _build_argparser() -> ArgumentParser:
             "(format: WIDTHxHEIGHT) "
             f"(default: {DEFAULT_RESOLUTION[0]}x{DEFAULT_RESOLUTION[1]})"
         ),
+    )
+
+    argparser.add_argument(
+        "-f", "--fps",
+        type=_fps,
+        default=10,
+        help="animation FPS (video/gif only) (use 'max' to keep original fps)",
     )
 
     argparser.add_argument(
@@ -70,7 +78,20 @@ def _build_argparser() -> ArgumentParser:
     argparser.add_argument(
         "-i", "--invert",
         action="store_true",
-        help="invert image colors",
+        help="invert colors",
+    )
+
+    argparser.add_argument(
+        "-o", "--output",
+        type=Path,
+        default=None,
+        help="output path (default: None)",
+    )
+
+    argparser.add_argument(
+        "--loop",
+        action="store_true",
+        help="play in infinite loop (video/gif only)",
     )
 
     argparser.add_argument(
@@ -134,6 +155,17 @@ def _threshold(string: str) -> int:
     
     return threshold
 
+def _fps(string: str) -> int:
+    if not string.isdigit():
+        raise ArgumentTypeError
+    
+    fps = int(string)
+
+    if fps < 1:
+        raise ArgumentTypeError
+    
+    return fps
+
 def _setup_logger(*, debug: bool, verbose: bool) -> None:
     logger = lg.getLogger("brailler")
     logger.handlers.clear()
@@ -153,6 +185,16 @@ def _setup_logger(*, debug: bool, verbose: bool) -> None:
 
     logger.addHandler(stream_handler)
 
+
+def play_animation(art: list[str], fps: int) -> None:
+    frame_duration = 1000.0 / fps
+
+    for frame in art:
+        sys.stdout.write("\033[H\033[J" + frame)
+        sys.stdout.flush()
+        time.sleep(frame_duration / 1000.0)
+
+
 def main() -> None:
     """Run brailler CLI."""
     argparser = _build_argparser()
@@ -168,10 +210,25 @@ def main() -> None:
     art = generator.generate(
         resolution=args.resolution,
         dither=args.dither,
+        fps=args.fps,
         resampling=args.resampling,
         threshold=args.threshold,
         invert=args.invert,
     )
+
+    if generator.type == "image":
+        sys.stdout.write(art + "\n")
+        sys.stdout.flush()
+        return
     
-    sys.stdout.write(art + "\n")
-    sys.stdout.flush()
+    input("press sth to start: ")
+    if not args.loop:
+        play_animation(art, args.fps)
+        return
+
+    while True:
+        try:
+            play_animation(art, args.fps)
+        except KeyboardInterrupt:
+            break
+    
