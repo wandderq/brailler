@@ -1,5 +1,4 @@
 import logging as lg
-import re
 import sys
 import time
 from argparse import ArgumentParser, ArgumentTypeError
@@ -9,10 +8,8 @@ from colorlog import ColoredFormatter
 from PIL.Image import Resampling
 
 from brailler import __version__
-from brailler.const import DEFAULT_RESOLUTION, DEFAULT_THRESHOLD, Dither
+from brailler.const import DEFAULT_RESOLUTION, DEFAULT_THRESHOLD, RESOLUTION_RE, Dither
 from brailler.generator import BrailleArtGenerator
-
-RESOLUTION_RE = re.compile(r"([0-9]+)x([0-9]+)")
 
 logger = lg.getLogger(__name__)
 
@@ -186,15 +183,6 @@ def _setup_logger(*, debug: bool, verbose: bool) -> None:
     logger.addHandler(stream_handler)
 
 
-def play_animation(art: list[str], fps: int) -> None:
-    frame_duration = 1000.0 / fps
-
-    for frame in art:
-        sys.stdout.write("\033[H\033[J" + frame)
-        sys.stdout.flush()
-        time.sleep(frame_duration / 1000.0)
-
-
 def main() -> None:
     """Run brailler CLI."""
     argparser = _build_argparser()
@@ -216,12 +204,15 @@ def main() -> None:
         invert=args.invert,
     )
 
+    if args.output is not None:
+        save_art(art, args.output)
+
     if generator.type == "image":
         sys.stdout.write(art + "\n")
         sys.stdout.flush()
         return
-    
-    input("press sth to start: ")
+        
+
     if not args.loop:
         play_animation(art, args.fps)
         return
@@ -232,3 +223,21 @@ def main() -> None:
         except KeyboardInterrupt:
             break
     
+
+def play_animation(art: list[str], fps: int) -> None:
+    frame_duration = 1000.0 / fps
+
+    for frame in art:
+        sys.stdout.write("\033[H\033[J" + frame)
+        sys.stdout.flush()
+        time.sleep(frame_duration / 1000.0)
+
+
+def save_art(art: str | list[str], output: Path) -> None:
+    with output.open(mode="w") as file:
+        if isinstance(art, str):
+            file.write(art)
+        else:
+            file.write("\n\n".join(art))
+
+        file.write("\n")
