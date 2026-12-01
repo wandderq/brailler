@@ -13,8 +13,8 @@ class Dither(IntEnum):
 DEFAULT_RESOLUTION = (40, 18)
 DEFAULT_THRESHOLD = 210
 
-IMAGE_FORMATS = [".png", ".jpg", ".jpeg"]
-VIDEO_FORMATS = [".mp4"]
+IMAGE_EXTS = [".png", ".jpg", ".jpeg"]
+VIDEO_EXTS = [".gif", ".mp4"]
 
 BAYER4X4_M = (
     ( 0,  8,  2, 10),

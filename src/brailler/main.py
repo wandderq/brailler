@@ -8,8 +8,8 @@ from colorlog import ColoredFormatter
 from PIL.Image import Resampling
 
 from brailler import __version__
-from brailler.const import DEFAULT_RESOLUTION, DEFAULT_THRESHOLD, RESOLUTION_RE, Dither
-from brailler.generator import BrailleArtGenerator
+from brailler.const import DEFAULT_RESOLUTION, DEFAULT_THRESHOLD, IMAGE_EXTS, RESOLUTION_RE, VIDEO_EXTS, Dither
+from brailler.generator import Params, _check_filepath, generate_animation, generate_art
 
 logger = lg.getLogger(__name__)
 
@@ -39,8 +39,8 @@ def _build_argparser() -> ArgumentParser:
     argparser.add_argument(
         "-f", "--fps",
         type=_fps,
-        default=10,
-        help="animation FPS (video/gif only) (use 'max' to keep original fps)",
+        default=None,
+        help="animation FPS (video/gif only) (default: original)",
     )
 
     argparser.add_argument(
@@ -105,8 +105,9 @@ def _build_argparser() -> ArgumentParser:
 
     argparser.add_argument(
         "--debug",
-        action="store_true",
-        help="enable debug features",
+        type=Path,
+        default=None,
+        help="debug dir (default: None) (also activates DEBUG logs)",
     )
     
     return argparser
@@ -163,7 +164,7 @@ def _fps(string: str) -> int:
     
     return fps
 
-def _setup_logger(*, debug: bool, verbose: bool) -> None:
+def _setup_logger(*, debug: Path | None, verbose: bool) -> None:
     logger = lg.getLogger("brailler")
     logger.handlers.clear()
     logger.setLevel(lg.DEBUG if debug else lg.INFO if verbose else lg.WARNING)
@@ -182,6 +183,15 @@ def _setup_logger(*, debug: bool, verbose: bool) -> None:
 
     logger.addHandler(stream_handler)
 
+    if debug:
+        file_handler = lg.FileHandler(debug / "brailler.log", mode="w")
+        file_handler.setFormatter(lg.Formatter(
+            fmt="{asctime} {name} {levelname}: {message}",
+            datefmt="%Y.%m.%d %H:%M:%S",
+            style="{",
+        ))
+        logger.addHandler(file_handler)
+
 
 def main() -> None:
     """Run brailler CLI."""
@@ -190,41 +200,57 @@ def main() -> None:
     
     _setup_logger(debug=args.debug, verbose=args.verbose)
 
-    generator = BrailleArtGenerator(
-        filepath=args.input,
-        debug=args.debug,
-    )
+    _check_filepath(args.input, allowed_extensions=IMAGE_EXTS + VIDEO_EXTS)
 
-    art = generator.generate(
+    params = Params(
         resolution=args.resolution,
         dither=args.dither,
-        fps=args.fps,
         resampling=args.resampling,
         threshold=args.threshold,
         invert=args.invert,
+        debug=args.debug,
     )
 
-    if args.output is not None:
-        save_art(art, args.output)
-
-    if generator.type == "image":
-        sys.stdout.write(art + "\n")
-        sys.stdout.flush()
-        return
+    if args.input.suffix in IMAGE_EXTS:
+        _process_art(args.input, params, args.output)
+    else:
+        _process_animation(args.input, params, args.output, fps=args.fps, loop=args.loop)
         
 
-    if not args.loop:
-        play_animation(art, args.fps)
+def _process_art(filepath: Path, params: Params, output: Path) -> None:
+    art = generate_art(filepath, params)
+
+    if output:
+        with output.open(mode="w") as file:
+            file.write(art + "\n")
+
+    sys.stdout.write(art + "\n")
+    sys.stdout.flush()
+
+
+def _process_animation(filepath: Path, params: Params, output: Path, *, fps: int, loop: bool) -> None:
+    art, avg_fps = generate_animation(filepath, params)
+
+    if output:
+        with output.open(mode="w") as file:
+            file.write("\n\n".join(art) + "\n")
+
+    fps = fps or avg_fps or 24
+
+    try:
+        if loop:
+            while True:
+                _play_animation(art, fps)
+            
+        else:
+            _play_animation(art, fps)
+
+    except KeyboardInterrupt:
         return
-
-    while True:
-        try:
-            play_animation(art, args.fps)
-        except KeyboardInterrupt:
-            break
     
+        
 
-def play_animation(art: list[str], fps: int) -> None:
+def _play_animation(art: list[str], fps: int) -> None:
     frame_duration = 1000.0 / fps
 
     for frame in art:
@@ -233,7 +259,7 @@ def play_animation(art: list[str], fps: int) -> None:
         time.sleep(frame_duration / 1000.0)
 
 
-def save_art(art: str | list[str], output: Path) -> None:
+def _save_art(art: str | list[str], output: Path) -> None:
     with output.open(mode="w") as file:
         if isinstance(art, str):
             file.write(art)
@@ -241,3 +267,4 @@ def save_art(art: str | list[str], output: Path) -> None:
             file.write("\n\n".join(art))
 
         file.write("\n")
+

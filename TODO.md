@@ -9,10 +9,12 @@
 - [ ] add more showcases to readme
 - [ ] add gif/video support
 - [ ] auto threshold (Otsu's method, triangle method, Yen method)
+- [ ] numpy support
 
 # git-video-support
 - [x] gif support (shitty)
 - [ ] video support (opencv)
-- [ ] optimizations (especially memory)
-- [ ] -o/--output
-- [ ] 
+- [x] optimizations (especially memory)
+- [x] -o/--output
+- [ ] update readme
+- [ ] more logs
