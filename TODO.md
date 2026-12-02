@@ -17,4 +17,3 @@
 - [x] optimizations (especially memory)
 - [x] -o/--output
 - [ ] update readme
-- [ ] more logs

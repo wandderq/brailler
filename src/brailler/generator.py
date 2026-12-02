@@ -38,6 +38,7 @@ def generate_art(filepath: Path, params: Params | None = None) -> str:
         str: braille-art
 
     """
+    logger.info("generating art params=%r", params)
     params = params or Params()
     
     _check_filepath(filepath, allowed_extensions=IMAGE_EXTS)
@@ -50,13 +51,14 @@ def generate_art(filepath: Path, params: Params | None = None) -> str:
 
 
 def generate_animation(filepath: Path, params: Params | None = None) -> tuple[list[str], int | None]:
+    logger.info("generating animation params=%r", params)
     params = params or Params()
 
     _check_filepath(filepath, allowed_extensions=VIDEO_EXTS)
 
     if params.debug:
         _clear_debug_dir(params.debug)
-
+    
     if filepath.suffix == ".gif":
         return _generate_animation_gif(filepath, params)
     
@@ -66,16 +68,22 @@ def generate_animation(filepath: Path, params: Params | None = None) -> tuple[li
 def _generate_animation_gif(filepath: Path, params: Params) -> tuple[list[str], int | None]:
     gif = Image.open(filepath)
     
-    iterator = tqdm.tqdm(
+    frame_iterator = tqdm.tqdm(
         iterable=ImageSequence.Iterator(gif),
         total=gif.n_frames,
         desc="generating frames",
         unit="f",
     )
-    return [
+
+    logger.debug("generating %d frames...")
+
+    frames = [
         _generate_frame(frame_image.convert("L"), params, i=i)
-        for i, frame_image in enumerate(iterator)
-    ], _gif_avg_fps(gif)
+        for i, frame_image in enumerate(frame_iterator)
+    ]
+    avg_fps = _gif_avg_fps(gif)
+
+    return frames, avg_fps
 
 
 def _gif_avg_fps(gif: Image.Image) -> int | None:
