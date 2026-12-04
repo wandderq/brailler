@@ -1,13 +1,26 @@
+from __future__ import annotations
+
 import logging as lg
 import shutil
 from dataclasses import dataclass
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import tqdm
 from PIL import Image, ImageSequence
 from PIL.Image import Resampling
 
 from brailler.const import BAYER4X4_M, DEFAULT_RESOLUTION, IMAGE_EXTS, VIDEO_EXTS, Dither
+
+try:
+    import av
+    HAS_AV = True
+
+except ImportError:
+    HAS_AV = False
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
 
 logger = lg.getLogger(__name__)
 
@@ -51,6 +64,19 @@ def generate_art(filepath: Path, params: Params | None = None) -> str:
 
 
 def generate_animation(filepath: Path, params: Params | None = None) -> tuple[list[str], int | None]:
+    """Generate braille animation.
+
+    Args:
+        filepath (Path): video/gif file path
+        params (Params | None, optional): generator params. if None, uses default params
+
+    Raises:
+        ImportError: if av is not installed
+
+    Returns:
+        tuple[list[str], int | None]: (frames, average_fps)
+
+    """
     logger.info("generating animation params=%r", params)
     params = params or Params()
 
@@ -59,31 +85,53 @@ def generate_animation(filepath: Path, params: Params | None = None) -> tuple[li
     if params.debug:
         _clear_debug_dir(params.debug)
     
+    # gif
     if filepath.suffix == ".gif":
-        return _generate_animation_gif(filepath, params)
+        return _generate_frames_gif(filepath, params)
     
-    raise NotImplementedError
-
-
-def _generate_animation_gif(filepath: Path, params: Params) -> tuple[list[str], int | None]:
-    gif = Image.open(filepath)
+    if HAS_AV:
+        return _generate_frames_video(filepath, params)
     
-    frame_iterator = tqdm.tqdm(
-        iterable=ImageSequence.Iterator(gif),
-        total=gif.n_frames,
+    err_msg = "video dependencies are missing, run 'pip install brailler[video]'"
+    logger.error(err_msg)
+    raise ImportError(err_msg)
+
+        
+
+def _generate_frames_gif(filepath: Path, params: Params) -> tuple[list[str], int | None]:
+    with Image.open(filepath) as gif:
+        iterator = (
+            frame.convert("L")
+            for frame in ImageSequence.Iterator(gif)
+        )
+        avg_fps = _gif_avg_fps(gif)
+        n_frames = gif.n_frames
+        frames = _generate_frames(iterator, n_frames, params)
+    
+    return frames, avg_fps
+
+def _generate_frames_video(filepath: Path, params: Params) -> tuple[list[str], int | None]:
+    with av.open(filepath) as container:
+        iterator = (
+            frame.to_image().convert("L")
+            for frame in container.decode(video=0)
+        )
+        video_stream = container.streams.video[0]
+        avg_fps = int(float(video_stream.average_rate)) if video_stream.average_rate else None
+        n_frames = video_stream.frames
+        frames = _generate_frames(iterator, n_frames, params)
+    
+    return frames, avg_fps
+
+def _generate_frames(frame_iterator: Iterator[Image.Image], n_frames: int, params: Params) -> tuple[list[str], int | None]:
+    frame_iterator = frame_iterator if params.debug else tqdm.tqdm(
+        iterable=frame_iterator,
         desc="generating frames",
+        total=n_frames,
+        leave=False,
         unit="f",
     )
-
-    logger.debug("generating %d frames...")
-
-    frames = [
-        _generate_frame(frame_image.convert("L"), params, i=i)
-        for i, frame_image in enumerate(frame_iterator)
-    ]
-    avg_fps = _gif_avg_fps(gif)
-
-    return frames, avg_fps
+    return [_generate_frame(frame, params, i=i) for i, frame in enumerate(frame_iterator)]
 
 
 def _gif_avg_fps(gif: Image.Image) -> int | None:

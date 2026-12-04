@@ -13,7 +13,8 @@
 
 # git-video-support
 - [x] gif support (shitty)
-- [ ] video support (opencv)
+- [x] video support (av)
 - [x] optimizations (especially memory)
 - [x] -o/--output
 - [ ] update readme
+- [ ] -f/--fps changes frame count, not just animation speed

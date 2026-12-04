@@ -117,14 +117,14 @@ def _resampling(name: str) -> Resampling:
         return Resampling[name.upper()]
     
     except KeyError:
-        raise ArgumentTypeError from None
+        raise ArgumentTypeError(name) from None
 
 def _dither(name: str) -> Dither:
     try:
         return Dither[name.upper()]
 
     except KeyError:
-        raise ArgumentTypeError from None
+        raise ArgumentTypeError(name) from None
 
 def _resolution(string: str) -> tuple[int, int]:
     match = RESOLUTION_RE.match(string.lower().strip())
@@ -136,31 +136,31 @@ def _resolution(string: str) -> tuple[int, int]:
         )
 
         if resolution[0] <= 0 or resolution[1] <= 0:
-            raise ArgumentTypeError
+            raise ArgumentTypeError(resolution)
         
         return resolution
 
-    raise ArgumentTypeError
+    raise ArgumentTypeError(resolution)
 
 def _threshold(string: str) -> int:
     if not string.isdigit():
-        raise ArgumentTypeError
+        raise ArgumentTypeError(string)
     
     threshold = int(string)
 
-    if threshold < 0 or threshold > 255:
-        raise ArgumentTypeError
+    if threshold < 0 or threshold > 255:  # noqa: PLR2004
+        raise ArgumentTypeError(string)
     
     return threshold
 
 def _fps(string: str) -> int:
     if not string.isdigit():
-        raise ArgumentTypeError
+        raise ArgumentTypeError(string)
     
     fps = int(string)
 
     if fps < 1:
-        raise ArgumentTypeError
+        raise ArgumentTypeError(string)
     
     return fps
 
